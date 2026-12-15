@@ -1,0 +1,25 @@
+name: Lola Watchdog
+
+# Every 10 minutes: checks the website, the three product sites, the database sign-in service,
+# the security certificate, and that the live home page is exactly the file in this repository.
+# Results are saved to the database (shown in the website's Admin area). A failed run means
+# something needs attention, and GitHub emails the repository owner about it.
+
+on:
+  schedule:
+    - cron: '3,13,23,33,43,53 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the checks
+        env:
+          WATCHDOG_KEY: ${{ secrets.WATCHDOG_KEY }}
+        run: python3 .github/scripts/watchdog.py
