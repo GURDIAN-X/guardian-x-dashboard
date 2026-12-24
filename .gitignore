@@ -128,3 +128,8 @@ dist
 .yarn/build-state.yml
 .yarn/install-state.gz
 .pnp.*
+
+# Security & Python cache
+__pycache__/
+*.pyc
+RECOVERY-CODES*
