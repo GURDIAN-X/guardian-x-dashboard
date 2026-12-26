@@ -19,11 +19,12 @@ def fetch(url, headers=None, timeout=20):
     request = urllib.request.Request(url, headers={'User-Agent': 'GuardianX-Watchdog/1', **(headers or {})})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as reply:
-            return reply.status, reply.read(), int((time.time() - started) * 1000)
+            hdrs = {k.lower(): v for k, v in reply.headers.items()}
+            return reply.status, reply.read(), int((time.time() - started) * 1000), hdrs
     except urllib.error.HTTPError as error:
-        return error.code, b'', int((time.time() - started) * 1000)
+        return error.code, b'', int((time.time() - started) * 1000), {}
     except Exception:
-        return 0, b'', int((time.time() - started) * 1000)
+        return 0, b'', int((time.time() - started) * 1000), {}
 
 
 def result(target, ok, status=None, ms=None, note=''):
@@ -31,9 +32,26 @@ def result(target, ok, status=None, ms=None, note=''):
 
 
 def page(target, url, must_contain, headers=None):
-    status, body, ms = fetch(url, headers)
+    status, body, ms, _ = fetch(url, headers)
     ok = status == 200 and must_contain.encode() in body
     note = '' if ok else ('HTTP %s' % status if status != 200 else 'expected text is missing')
+    return result(target, ok, status, ms, note)
+
+
+def security_headers_check(target, url):
+    """24/7 check: ensures Cloudflare Pages 6/6 security headers stay active even when PC is off."""
+    required = [
+        'strict-transport-security',
+        'content-security-policy',
+        'x-frame-options',
+        'x-content-type-options',
+        'referrer-policy',
+        'permissions-policy',
+    ]
+    status, _, ms, hdrs = fetch(url)
+    missing = [h for h in required if h not in hdrs]
+    ok = status == 200 and not missing
+    note = '6/6 headers active' if ok else ('missing: ' + ', '.join(missing))
     return result(target, ok, status, ms, note)
 
 
@@ -51,7 +69,7 @@ def integrity():
     """The live home page must be exactly the file in the repository (detects tampering)."""
     wanted = hashlib.sha256(open('index.html', 'rb').read()).hexdigest()
     for attempt in range(2):
-        status, body, ms = fetch(SITE + '?w=%d' % time.time())
+        status, body, ms, _ = fetch(SITE + '?w=%d' % time.time())
         if status == 200 and hashlib.sha256(body).hexdigest() == wanted:
             return result('integrity', True, 200, ms, 'matches the repository')
         if attempt == 0 and not DRY:
@@ -66,6 +84,8 @@ results = [
     page('magnet', 'https://magnet.guardianxdigital.com/', 'MagnetAI'),
     page('supabase', SUPABASE + '/auth/v1/health', 'GoTrue', {'apikey': ANON}),
     certificate('www.guardianxdigital.com'),
+    security_headers_check('web_headers', SITE),
+    security_headers_check('mh_headers', 'https://minutehub.guardianxdigital.com/'),
     integrity(),
 ]
 
